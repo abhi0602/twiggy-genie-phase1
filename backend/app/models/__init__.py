@@ -1,3 +1,25 @@
-from app.models.entities import Base, Restaurant, Dish, User, Cart, CartItem, Order, OrderItem, Confirmation
+from app.models.entities import (
+    Base,
+    Restaurant,
+    Dish,
+    User,
+    Cart,
+    CartItem,
+    Order,
+    OrderItem,
+    Confirmation,
+    ApiToken,
+)
 
-__all__ = ["Base", "Restaurant", "Dish", "User", "Cart", "CartItem", "Order", "OrderItem", "Confirmation"]
+__all__ = [
+    "Base",
+    "Restaurant",
+    "Dish",
+    "User",
+    "Cart",
+    "CartItem",
+    "Order",
+    "OrderItem",
+    "Confirmation",
+    "ApiToken",
+]
