@@ -8,6 +8,7 @@ from app.schemas.commerce import (
     MenuRequest,
     AddToCartRequest,
     ProfileLocationRequest,
+    PlaceOrderRequest,
 )
 
 from app.services.commerce import (
@@ -16,6 +17,7 @@ from app.services.commerce import (
     add_to_cart,
     view_cart,
     preview_order,
+    place_order,
 )
 
 router = APIRouter(prefix="/api", tags=["Commerce"])
@@ -126,3 +128,23 @@ def update_profile_location(
         "latitude": current_user.latitude,
         "longitude": current_user.longitude,
     }
+
+
+@router.post("/order/place")
+def order_place(
+    payload: PlaceOrderRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return place_order(
+            db=db,
+            user=current_user,
+            confirmation_id=payload.confirmation_id,
+            second_confirmation=payload.second_confirmation,
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )

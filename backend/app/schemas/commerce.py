@@ -19,3 +19,7 @@ class ProfileLocationRequest(BaseModel):
     address: str = Field(min_length=5, max_length=500)
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+
+class PlaceOrderRequest(BaseModel):
+    confirmation_id: str = Field(min_length=20, max_length=40)
+    second_confirmation: bool = False

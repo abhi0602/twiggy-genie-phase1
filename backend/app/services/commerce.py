@@ -14,6 +14,8 @@ from app.models import (
     CartItem,
     User,
     Confirmation,
+    Order,
+    OrderItem,
 )
 
 def search_restaurants(
@@ -408,4 +410,167 @@ def preview_order(db: Session, user: User):
         "travel_minutes": travel_minutes,
         "eta_minutes": eta_minutes,
         "delivery_address": user.address,
+    }
+
+
+def place_order(
+    db: Session,
+    user: User,
+    confirmation_id: str,
+    second_confirmation: bool = False,
+):
+    now = datetime.now(timezone.utc)
+
+    confirmation = db.scalar(
+        select(Confirmation)
+        .where(
+            Confirmation.id == confirmation_id,
+            Confirmation.user_id == user.id,
+        )
+        .with_for_update()
+    )
+
+    if confirmation is None:
+        raise ValueError("Invalid confirmation ID")
+    if confirmation.used_at is not None:
+        raise ValueError("This confirmation has already been used")
+    if confirmation.expires_at <= now:
+        raise ValueError("Confirmation has expired")
+    if not user.address or user.latitude is None or user.longitude is None:
+        raise ValueError("Delivery location is missing from your profile")
+
+    cart = db.scalar(select(Cart).where(Cart.user_id == user.id))
+    if cart is None:
+        raise ValueError("Your cart is empty")
+
+    cart_items = db.scalars(
+        select(CartItem).where(CartItem.cart_id == cart.id)
+    ).all()
+    if not cart_items:
+        raise ValueError("Your cart is empty")
+
+    restaurant = None
+    items = []
+    hash_items = []
+    total_amount = 0.0
+    max_prep_minutes = 0
+
+    for cart_item in cart_items:
+        dish = db.get(Dish, cart_item.dish_id)
+        if dish is None:
+            raise ValueError("Dish not found")
+
+        current_restaurant = db.get(Restaurant, dish.restaurant_id)
+        if current_restaurant is None or not current_restaurant.is_open:
+            raise ValueError("Restaurant is closed")
+
+        if restaurant is None:
+            restaurant = current_restaurant
+        elif restaurant.id != current_restaurant.id:
+            raise ValueError("Cart contains multiple restaurants")
+
+        if user.diet == "veg" and dish.veg_type != "veg":
+            raise ValueError("Only vegetarian dishes are allowed")
+        if user.diet == "jain" and not dish.jain_friendly:
+            raise ValueError("Only Jain-friendly dishes are allowed")
+        if user.diet == "eggetarian" and dish.veg_type not in ("veg", "egg"):
+            raise ValueError("Only vegetarian and egg dishes are allowed")
+
+        dish_allergens = {
+            str(a).strip().lower() for a in (dish.allergens or [])
+        }
+        user_allergens = {
+            str(a).strip().lower() for a in (user.allergens or [])
+        }
+        if dish_allergens.intersection(user_allergens):
+            raise ValueError("Allergen restriction violated")
+
+        unit_price = float(dish.price)
+        total_amount += unit_price * cart_item.quantity
+        max_prep_minutes = max(max_prep_minutes, dish.prep_minutes)
+
+        hash_items.append({
+            "dish_id": dish.id,
+            "quantity": cart_item.quantity,
+            "unit_price": unit_price,
+        })
+        items.append({
+            "dish": dish,
+            "quantity": cart_item.quantity,
+            "unit_price": unit_price,
+        })
+
+    canonical_cart = json.dumps(
+        {
+            "restaurant_id": restaurant.id,
+            "items": sorted(hash_items, key=lambda x: x["dish_id"]),
+        },
+        sort_keys=True,
+    )
+    current_cart_hash = hashlib.sha256(
+        canonical_cart.encode()
+    ).hexdigest()
+
+    if current_cart_hash != confirmation.cart_hash:
+        raise ValueError("Cart changed after preview. Please preview your order again")
+
+    total_amount = round(total_amount, 2)
+    if total_amount > 2000 and not second_confirmation:
+        raise ValueError("A second confirmation is required for orders above ₹2,000")
+
+    if round(float(confirmation.total_amount), 2) != total_amount:
+        raise ValueError("Order total changed. Please preview your order again")
+
+    travel_minutes = calculate_travel_minutes(
+        restaurant_lat=restaurant.lat,
+        restaurant_lng=restaurant.lng,
+        user_lat=user.latitude,
+        user_lng=user.longitude,
+    )
+    eta_minutes = max_prep_minutes + travel_minutes
+
+    order = Order(
+        confirmation_id=confirmation.id,
+        user_id=user.id,
+        restaurant_id=restaurant.id,
+        status="PLACED",
+        delivery_address=user.address,
+        total_amount=total_amount,
+        eta_minutes=eta_minutes,
+    )
+    db.add(order)
+    db.flush()
+
+    for item in items:
+        db.add(OrderItem(
+            order_id=order.id,
+            dish_id=item["dish"].id,
+            dish_name=item["dish"].name,
+            quantity=item["quantity"],
+            unit_price=item["unit_price"],
+        ))
+
+    confirmation.used_at = now
+
+    for cart_item in cart_items:
+        db.delete(cart_item)
+
+    db.commit()
+    db.refresh(order)
+
+    return {
+        "order_id": order.id,
+        "status": order.status,
+        "restaurant": restaurant.name,
+        "items": [
+            {
+                "dish_name": item["dish"].name,
+                "quantity": item["quantity"],
+                "unit_price": item["unit_price"],
+            }
+            for item in items
+        ],
+        "total_amount": total_amount,
+        "eta_minutes": eta_minutes,
+        "delivery_address": order.delivery_address,
     }
