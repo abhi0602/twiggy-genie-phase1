@@ -39,6 +39,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     full_name: Mapped[str] = mapped_column(String(160), nullable=False)
     address: Mapped[str | None] = mapped_column(Text)
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
     city: Mapped[str] = mapped_column(String(80), nullable=False)
     diet: Mapped[str] = mapped_column(String(12), nullable=False, default="veg")
     allergens: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)

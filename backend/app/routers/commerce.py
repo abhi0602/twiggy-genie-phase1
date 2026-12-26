@@ -3,9 +3,20 @@ from sqlalchemy.orm import Session
 
 from app.dependencies import get_db, get_current_user
 from app.models import User
-from app.schemas.commerce import RestaurantSearchRequest, MenuRequest, AddToCartRequest
-from app.services.commerce import search_restaurants, get_menu, add_to_cart, view_cart
+from app.schemas.commerce import (
+    RestaurantSearchRequest,
+    MenuRequest,
+    AddToCartRequest,
+    ProfileLocationRequest,
+)
 
+from app.services.commerce import (
+    search_restaurants,
+    get_menu,
+    add_to_cart,
+    view_cart,
+    preview_order,
+)
 
 router = APIRouter(prefix="/api", tags=["Commerce"])
 
@@ -81,3 +92,37 @@ def cart_view(
         db=db,
         user=current_user,
     )
+@router.post("/order/preview")
+def order_preview(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return preview_order(
+            db=db,
+            user=current_user,
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
+@router.put("/profile/location")
+def update_profile_location(
+    payload: ProfileLocationRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    current_user.address = payload.address.strip()
+    current_user.latitude = payload.latitude
+    current_user.longitude = payload.longitude
+
+    db.commit()
+    db.refresh(current_user)
+
+    return {
+        "message": "Delivery location updated successfully",
+        "address": current_user.address,
+        "latitude": current_user.latitude,
+        "longitude": current_user.longitude,
+    }

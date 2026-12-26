@@ -1,8 +1,20 @@
+import math
+import hashlib
+import json
+import secrets
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import select, or_
 from sqlalchemy.orm import Session
 
-from app.models import Restaurant, Dish, Cart, CartItem, User
-
+from app.models import (
+    Restaurant,
+    Dish,
+    Cart,
+    CartItem,
+    User,
+    Confirmation,
+)
 
 def search_restaurants(
     db: Session,
@@ -243,4 +255,157 @@ def view_cart(
         "item_count": len(items),
         "items": items,
         "total_amount": round(total_amount, 2),
+    }
+def calculate_travel_minutes(
+    restaurant_lat: float,
+    restaurant_lng: float,
+    user_lat: float,
+    user_lng: float,
+) -> int:
+    earth_radius_km = 6371
+
+    lat1 = math.radians(restaurant_lat)
+    lat2 = math.radians(user_lat)
+
+    delta_lat = math.radians(user_lat - restaurant_lat)
+    delta_lng = math.radians(user_lng - restaurant_lng)
+
+    a = (
+        math.sin(delta_lat / 2) ** 2
+        + math.cos(lat1)
+        * math.cos(lat2)
+        * math.sin(delta_lng / 2) ** 2
+    )
+
+    distance_km = 2 * earth_radius_km * math.asin(
+        math.sqrt(a)
+    )
+
+    average_speed_kmph = 25
+    travel_minutes = (distance_km / average_speed_kmph) * 60
+
+    return math.ceil(travel_minutes)
+
+def preview_order(db: Session, user: User):
+    if not user.address or user.latitude is None or user.longitude is None:
+        raise ValueError(
+            "Please update your delivery address and location before previewing your order"
+        )
+    cart = db.scalar(
+        select(Cart).where(Cart.user_id == user.id)
+    )
+
+    if cart is None:
+        raise ValueError("Your cart is empty")
+
+    cart_items = db.scalars(
+        select(CartItem).where(CartItem.cart_id == cart.id)
+    ).all()
+
+    if not cart_items:
+        raise ValueError("Your cart is empty")
+
+    items = []
+    total_amount = 0.0
+    restaurant = None
+    cart_hash_items = []
+    max_prep_minutes = 0
+
+    for item in cart_items:
+        dish = db.get(Dish, item.dish_id)
+
+        if dish is None:
+            raise ValueError("Dish not found")
+
+        current_restaurant = db.get(Restaurant, dish.restaurant_id)
+
+        if current_restaurant is None or not current_restaurant.is_open:
+            raise ValueError("Restaurant is closed")
+
+        if restaurant is None:
+            restaurant = current_restaurant
+        elif restaurant.id != current_restaurant.id:
+            raise ValueError("Cart contains multiple restaurants")
+
+        if user.diet == "veg" and dish.veg_type != "veg":
+           raise ValueError("Only vegetarian dishes are allowed")
+
+        if user.diet == "jain" and not dish.jain_friendly:
+           raise ValueError("Only Jain-friendly dishes are allowed")
+
+        if user.diet == "eggetarian" and dish.veg_type not in ("veg", "egg"):
+          raise ValueError("Only vegetarian and egg dishes are allowed")
+
+        dish_allergens = {
+            str(a).strip().lower() for a in (dish.allergens or [])
+        }
+        user_allergens = {
+            str(a).strip().lower() for a in (user.allergens or [])
+        }
+
+        if dish_allergens.intersection(user_allergens):
+            raise ValueError("Allergen restriction violated")
+        max_prep_minutes = max(
+            max_prep_minutes,
+            dish.prep_minutes,
+        )
+        unit_price = float(dish.price)
+        subtotal = unit_price * item.quantity
+        total_amount += subtotal
+
+        items.append({
+            "dish_id": dish.id,
+            "dish_name": dish.name,
+            "quantity": item.quantity,
+            "unit_price": unit_price,
+            "subtotal": round(subtotal, 2),
+        })
+
+        cart_hash_items.append({
+            "dish_id": dish.id,
+            "quantity": item.quantity,
+            "unit_price": unit_price,
+        })
+    travel_minutes = calculate_travel_minutes(
+        restaurant_lat=restaurant.lat,
+        restaurant_lng=restaurant.lng,
+        user_lat=user.latitude,
+        user_lng=user.longitude,
+    )
+
+    eta_minutes = max_prep_minutes + travel_minutes
+
+    canonical_cart = json.dumps(
+        {
+            "restaurant_id": restaurant.id,
+            "items": sorted(cart_hash_items, key=lambda x: x["dish_id"]),
+        },
+        sort_keys=True,
+    )
+
+    cart_hash = hashlib.sha256(canonical_cart.encode()).hexdigest()
+
+    confirmation_id = secrets.token_urlsafe(24)
+
+    confirmation = Confirmation(
+        id=confirmation_id,
+        user_id=user.id,
+        cart_hash=cart_hash,
+        total_amount=total_amount,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
+    )
+
+    db.add(confirmation)
+    db.commit()
+
+    return {
+        "confirmation_id": confirmation_id,
+        "expires_in_minutes": 10,
+        "restaurant": restaurant.name,
+        "items": items,
+        "total_amount": round(total_amount, 2),
+        "prep_minutes": max_prep_minutes,
+        "travel_minutes": travel_minutes,
+        "eta_minutes": eta_minutes,
+        "delivery_address": user.address,
     }

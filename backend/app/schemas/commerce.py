@@ -14,3 +14,8 @@ class MenuRequest(BaseModel):
 class AddToCartRequest(BaseModel):
  dish_id: str = Field(min_length=1, max_length=8)
  quantity: int = Field(default=1, ge=1, le=20)
+
+class ProfileLocationRequest(BaseModel):
+    address: str = Field(min_length=5, max_length=500)
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
