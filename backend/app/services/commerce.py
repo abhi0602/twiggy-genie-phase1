@@ -187,3 +187,60 @@ def add_to_cart(
         "subtotal": round(float(dish.price) * cart_item.quantity, 2),
         "restaurant": restaurant.name,
     }
+def view_cart(
+    db: Session,
+    user: User,
+):
+    cart = db.execute(
+        select(Cart).where(Cart.user_id == user.id)
+    ).scalar_one_or_none()
+
+    if cart is None:
+        return {
+            "cart_id": None,
+            "restaurant": None,
+            "item_count": 0,
+            "items": [],
+            "total_amount": 0.0,
+        }
+
+    cart_items = db.execute(
+        select(CartItem).where(CartItem.cart_id == cart.id)
+    ).scalars().all()
+
+    if not cart_items:
+        return {
+            "cart_id": cart.id,
+            "restaurant": None,
+            "item_count": 0,
+            "items": [],
+            "total_amount": 0.0,
+        }
+
+    items = []
+    total_amount = 0.0
+    restaurant = None
+
+    for cart_item in cart_items:
+        dish = db.get(Dish, cart_item.dish_id)
+        restaurant = db.get(Restaurant, dish.restaurant_id)
+
+        unit_price = float(dish.price)
+        subtotal = round(unit_price * cart_item.quantity, 2)
+        total_amount += subtotal
+
+        items.append({
+            "dish_id": dish.id,
+            "dish_name": dish.name,
+            "quantity": cart_item.quantity,
+            "unit_price": unit_price,
+            "subtotal": subtotal,
+        })
+
+    return {
+        "cart_id": cart.id,
+        "restaurant": restaurant.name,
+        "item_count": len(items),
+        "items": items,
+        "total_amount": round(total_amount, 2),
+    }

@@ -136,3 +136,70 @@ def test_closed_restaurant_rejected():
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Restaurant is currently closed"
+def test_view_empty_cart():
+    token = create_token()
+
+    response = client.get(
+        "/api/cart/view",
+        headers=auth_headers(token),
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["item_count"] == 0
+    assert data["items"] == []
+    assert data["total_amount"] == 0.0
+
+
+def test_view_populated_cart():
+    token = create_token()
+    headers = auth_headers(token)
+
+    add_response = client.post(
+        "/api/cart/add",
+        headers=headers,
+        json={"dish_id": "D0027", "quantity": 2},
+    )
+    assert add_response.status_code == 200
+
+    response = client.get(
+        "/api/cart/view",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["item_count"] == 1
+    assert data["items"][0]["dish_id"] == "D0027"
+    assert data["items"][0]["quantity"] == 2
+    assert data["items"][0]["unit_price"] == 341.0
+    assert data["items"][0]["subtotal"] == 682.0
+    assert data["total_amount"] == 682.0
+
+
+def test_user_cannot_view_another_users_cart():
+    first_token = create_token()
+    second_token = create_token()
+
+    client.post(
+        "/api/cart/add",
+        headers=auth_headers(first_token),
+        json={"dish_id": "D0027", "quantity": 2},
+    )
+
+    response = client.get(
+        "/api/cart/view",
+        headers=auth_headers(second_token),
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["item_count"] == 0
+    assert data["items"] == []
+    assert data["total_amount"] == 0.0
+
+
+def test_view_cart_requires_authentication():
+    response = client.get("/api/cart/view")
+
+    assert response.status_code == 401
