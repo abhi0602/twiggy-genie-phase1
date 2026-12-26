@@ -1,7 +1,7 @@
 from sqlalchemy import select, or_
 from sqlalchemy.orm import Session
 
-from app.models import Restaurant, Dish
+from app.models import Restaurant, Dish, Cart, CartItem, User
 
 
 def search_restaurants(
@@ -86,4 +86,104 @@ def get_menu(
             }
             for dish in dishes
         ],
+    }
+def add_to_cart(
+    db: Session,
+    user: User,
+    dish_id: str,
+    quantity: int = 1,
+):
+    dish = db.get(Dish, dish_id)
+
+    if dish is None:
+        raise ValueError("Dish not found")
+
+    restaurant = db.get(Restaurant, dish.restaurant_id)
+
+    if restaurant is None:
+        raise ValueError("Restaurant not found")
+
+    if not restaurant.is_open:
+        raise ValueError("Restaurant is currently closed")
+
+    # Diet restrictions
+    if user.diet == "veg" and dish.veg_type != "veg":
+        raise ValueError("Only vegetarian dishes are allowed")
+
+    if user.diet == "jain" and not dish.jain_friendly:
+        raise ValueError("Only Jain-friendly dishes are allowed")
+
+    if user.diet == "eggetarian" and dish.veg_type not in ("veg", "egg"):
+        raise ValueError("Only vegetarian and egg dishes are allowed")
+
+    # Allergen restrictions
+    user_allergens = {
+        item.strip().lower()
+        for item in (user.allergens or [])
+    }
+
+    dish_allergens = {
+        item.strip().lower()
+        for item in (dish.allergens or [])
+    }
+
+    if user_allergens.intersection(dish_allergens):
+        raise ValueError("Dish contains an allergen in your profile")
+
+    # Get or create user cart
+    cart = db.execute(
+        select(Cart).where(Cart.user_id == user.id)
+    ).scalar_one_or_none()
+
+    if cart is None:
+        cart = Cart(user_id=user.id)
+        db.add(cart)
+        db.flush()
+
+    # Prevent mixing dishes from different restaurants
+    existing_items = db.execute(
+        select(CartItem).where(CartItem.cart_id == cart.id)
+    ).scalars().all()
+
+    if existing_items:
+        existing_restaurant_ids = {
+            db.get(Dish, item.dish_id).restaurant_id
+            for item in existing_items
+        }
+
+        if restaurant.id not in existing_restaurant_ids:
+            raise ValueError(
+                "Cart already contains dishes from another restaurant"
+            )
+
+    # Add quantity to existing item or create new item
+    cart_item = db.execute(
+        select(CartItem).where(
+            CartItem.cart_id == cart.id,
+            CartItem.dish_id == dish.id,
+        )
+    ).scalar_one_or_none()
+
+    if cart_item:
+        cart_item.quantity += quantity
+    else:
+        cart_item = CartItem(
+            cart_id=cart.id,
+            dish_id=dish.id,
+            quantity=quantity,
+        )
+        db.add(cart_item)
+
+    db.commit()
+    db.refresh(cart_item)
+
+    return {
+        "message": "Item added to cart",
+        "cart_id": cart.id,
+        "dish_id": dish.id,
+        "dish_name": dish.name,
+        "quantity": cart_item.quantity,
+        "unit_price": float(dish.price),
+        "subtotal": round(float(dish.price) * cart_item.quantity, 2),
+        "restaurant": restaurant.name,
     }
