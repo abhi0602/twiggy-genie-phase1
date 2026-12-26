@@ -18,6 +18,7 @@ from app.services.commerce import (
     view_cart,
     preview_order,
     place_order,
+    track_order,
 )
 
 router = APIRouter(prefix="/api", tags=["Commerce"])
@@ -146,5 +147,25 @@ def order_place(
     except ValueError as error:
         raise HTTPException(
             status_code=400,
+            detail=str(error),
+        )
+
+
+
+@router.get("/orders/{order_id}/track")
+def order_track(
+    order_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return track_order(
+            db=db,
+            user=current_user,
+            order_id=order_id,
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=404,
             detail=str(error),
         )

@@ -574,3 +574,39 @@ def place_order(
         "eta_minutes": eta_minutes,
         "delivery_address": order.delivery_address,
     }
+
+
+
+def track_order(db: Session, user: User, order_id: int):
+    order = db.scalar(
+        select(Order).where(
+            Order.id == order_id,
+            Order.user_id == user.id,
+        )
+    )
+
+    if order is None:
+        raise ValueError("Order not found")
+
+    restaurant = db.get(Restaurant, order.restaurant_id)
+
+    return {
+        "order_id": order.id,
+        "status": order.status,
+        "restaurant": restaurant.name if restaurant else None,
+        "items": [
+            {
+                "dish_name": item.dish_name,
+                "quantity": item.quantity,
+                "unit_price": float(item.unit_price),
+            }
+            for item in order.items
+        ],
+        "total_amount": float(order.total_amount),
+        "delivery_address": order.delivery_address,
+        "eta_minutes": order.eta_minutes,
+        "created_at": (
+            order.created_at.isoformat()
+            if order.created_at else None
+        ),
+    }
