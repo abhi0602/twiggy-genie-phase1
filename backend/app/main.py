@@ -1,6 +1,7 @@
 import secrets
 import uuid
 import hashlib
+from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, Depends
@@ -10,15 +11,25 @@ from sqlalchemy.orm import Session
 from app.dependencies import get_db, get_current_user
 from app.models import User, ApiToken
 from app.routers.commerce import router as commerce_router
+from app.mcp_server import mcp
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with mcp.session_manager.run():
+        yield
 
 
 app = FastAPI(
     title="Twiggy Genie API",
     description="Order food from any AI assistant over MCP",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.include_router(commerce_router)
+
+app.mount('/mcp', mcp.streamable_http_app())
 
 
 class EvalTokenRequest(BaseModel):
