@@ -19,6 +19,7 @@ from app.services.commerce import (
     preview_order,
     place_order,
     track_order,
+    cancel_order,
 )
 
 router = APIRouter(prefix="/api", tags=["Commerce"])
@@ -169,3 +170,20 @@ def order_track(
             status_code=404,
             detail=str(error),
         )
+
+
+
+@router.post("/orders/{order_id}/cancel")
+def order_cancel(
+    order_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return cancel_order(
+            db=db,
+            user=current_user,
+            order_id=order_id,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))

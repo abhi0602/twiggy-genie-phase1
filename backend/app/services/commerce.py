@@ -610,3 +610,30 @@ def track_order(db: Session, user: User, order_id: int):
             if order.created_at else None
         ),
     }
+
+
+def cancel_order(db: Session, user: User, order_id: int):
+    order = db.scalar(
+        select(Order).where(
+            Order.id == order_id,
+            Order.user_id == user.id,
+        ).with_for_update()
+    )
+
+    if order is None:
+        raise ValueError("Order not found")
+
+    if order.status != "PLACED":
+        raise ValueError(
+            f"Order cannot be cancelled in {order.status} status"
+        )
+
+    order.status = "CANCELLED"
+    db.commit()
+    db.refresh(order)
+
+    return {
+        "order_id": order.id,
+        "status": order.status,
+        "message": "Order cancelled successfully",
+    }
