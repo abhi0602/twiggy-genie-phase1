@@ -1,7 +1,7 @@
 from sqlalchemy import select, or_
 from sqlalchemy.orm import Session
 
-from app.models import Restaurant
+from app.models import Restaurant, Dish
 
 
 def search_restaurants(
@@ -49,3 +49,41 @@ def search_restaurants(
         }
         for restaurant in restaurants
     ]
+def get_menu(
+    db: Session,
+    restaurant_id: str,
+):
+    restaurant = db.get(Restaurant, restaurant_id)
+
+    if restaurant is None:
+        return None
+
+    dishes = db.execute(
+        select(Dish)
+        .where(Dish.restaurant_id == restaurant_id)
+        .order_by(Dish.name.asc())
+    ).scalars().all()
+
+    return {
+        "restaurant": {
+            "id": restaurant.id,
+            "name": restaurant.name,
+            "city": restaurant.city,
+            "is_open": restaurant.is_open,
+        },
+        "count": len(dishes),
+        "dishes": [
+            {
+                "id": dish.id,
+                "name": dish.name,
+                "veg_type": dish.veg_type,
+                "jain_friendly": dish.jain_friendly,
+                "spice_level": dish.spice_level,
+                "allergens": dish.allergens,
+                "price": float(dish.price),
+                "prep_minutes": dish.prep_minutes,
+                "rating": dish.rating,
+            }
+            for dish in dishes
+        ],
+    }

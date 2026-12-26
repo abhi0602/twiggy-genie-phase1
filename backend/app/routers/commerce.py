@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.dependencies import get_db, get_current_user
 from app.models import User
-from app.schemas.commerce import RestaurantSearchRequest
-from app.services.commerce import search_restaurants
+from app.schemas.commerce import RestaurantSearchRequest, MenuRequest
+from app.services.commerce import search_restaurants, get_menu
 
 
 router = APIRouter(prefix="/api", tags=["Commerce"])
@@ -31,3 +31,23 @@ def restaurant_search(
         "count": len(restaurants),
         "restaurants": restaurants,
     }
+
+
+@router.post("/restaurants/menu")
+def restaurant_menu(
+    payload: MenuRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    menu = get_menu(
+        db=db,
+        restaurant_id=payload.restaurant_id,
+    )
+
+    if menu is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Restaurant not found",
+        )
+
+    return menu

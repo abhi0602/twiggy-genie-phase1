@@ -6,3 +6,7 @@ class RestaurantSearchRequest(BaseModel):
     cuisine: str | None = Field(default=None, max_length=80)
     query: str | None = Field(default=None, max_length=160)
     limit: int = Field(default=10, ge=1, le=50)
+
+
+class MenuRequest(BaseModel):
+    restaurant_id: str = Field(min_length=1, max_length=8)
