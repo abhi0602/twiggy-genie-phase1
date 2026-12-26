@@ -4,7 +4,7 @@ import hashlib
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,7 @@ from app.dependencies import get_db, get_current_user
 from app.models import User, ApiToken
 from app.routers.commerce import router as commerce_router
 from app.mcp_server import mcp
+from app.agent import run_agent
 
 
 @asynccontextmanager
@@ -83,3 +84,40 @@ def create_eval_token(
     db.commit()
 
     return {"token": raw_token}
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    conversation_id: str = Field(
+        default_factory=lambda: uuid.uuid4().hex,
+        min_length=1,
+        max_length=80,
+    )
+
+
+@app.post("/api/chat")
+async def chat(
+    payload: ChatRequest,
+    authorization: str | None = Header(None),
+    current_user: User = Depends(get_current_user),
+):
+    scheme, separator, token = (authorization or "").partition(" ")
+
+    if not separator or scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(status_code=401, detail="Invalid bearer token")
+
+    try:
+        reply = await run_agent(
+            message=payload.message.strip(),
+            token=token.strip(),
+            user_id=current_user.id,
+            conversation_id=payload.conversation_id,
+        )
+        return {
+            "reply": reply,
+            "conversation_id": payload.conversation_id,
+        }
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Agent temporarily unavailable. Please retry.",
+        )
