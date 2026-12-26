@@ -1,0 +1,309 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+
+type Message = { role: "user" | "assistant"; content: string };
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+
+export default function Home() {
+  const [city, setCity] = useState("Mumbai");
+  const [diet, setDiet] = useState("veg");
+  const [allergens, setAllergens] = useState("");
+  const [budget, setBudget] = useState("500");
+  const [token, setToken] = useState("");
+  const [conversationId, setConversationId] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [address, setAddress] = useState("Demo delivery location, Gateway of India, Mumbai");
+  const [latitude, setLatitude] = useState("18.9220");
+  const [longitude, setLongitude] = useState("72.8347");
+  const [savingLocation, setSavingLocation] = useState(false);
+  const [locationStatus, setLocationStatus] = useState("");
+
+  async function startSession(e: FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/eval/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          city,
+          diet,
+          allergens: allergens.split(",").map((a) => a.trim()).filter(Boolean),
+          budget: Number(budget),
+        }),
+      });
+
+      if (!response.ok) throw new Error("Could not create your session. Check your details and backend.");
+
+      const data = await response.json();
+      setToken(data.token);
+      setConversationId(crypto.randomUUID());
+      setMessages([
+        {
+          role: "assistant",
+          content: `Welcome to Twiggy Genie! Your ${diet} food preferences are ready. I'm here to help you discover restaurants, explore menus, build your cart and place orders. What would you like to eat today?`,
+        },
+      ]);
+      sessionStorage.setItem("twiggy_token", data.token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function sendMessage(e: FormEvent) {
+    e.preventDefault();
+    const message = input.trim();
+    if (!message || !token || loading) return;
+
+    setInput("");
+    setError("");
+    setMessages((prev) => [...prev, { role: "user", content: message }]);
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_URL}/api/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ message, conversation_id: conversationId }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Assistant is temporarily unavailable.");
+
+      setMessages((prev) => [...prev, { role: "assistant", content: data.reply }]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Message failed. Please retry.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function saveLocation(e: FormEvent) {
+    e.preventDefault();
+    if (!token || savingLocation) return;
+
+    setSavingLocation(true);
+    setLocationStatus("");
+    setError("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/profile/location`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          address,
+          latitude: Number(latitude),
+          longitude: Number(longitude),
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.detail || "Could not save delivery location.");
+      }
+
+      setLocationStatus("Delivery location saved successfully.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Location update failed.");
+    } finally {
+      setSavingLocation(false);
+    }
+  }
+
+  function resetSession() {
+    sessionStorage.removeItem("twiggy_token");
+    setToken("");
+    setMessages([]);
+    setConversationId("");
+    setError("");
+  }
+
+  return (
+    <main className="min-h-screen bg-[#faf9f6] text-[#20251f]">
+      <header className="border-b border-[#e9e7df] bg-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#245c3b] text-xl text-white">✳</div>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight">twiggy genie</h1>
+              <p className="text-xs text-[#777d73]">Your AI food ordering assistant</p>
+            </div>
+          </div>
+          <span className="rounded-full bg-[#edf5ed] px-3 py-1.5 text-xs font-semibold text-[#245c3b]">
+            ● AI-powered food discovery
+          </span>
+        </div>
+      </header>
+
+      <div className="mx-auto grid max-w-6xl gap-6 px-5 py-8 md:grid-cols-[320px_1fr]">
+        <aside className="h-fit rounded-3xl border border-[#e9e7df] bg-white p-6 shadow-sm">
+          <div className="mb-5">
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#7c846f]">Your preferences</p>
+            <h2 className="mt-2 text-xl font-bold">Let's get your food right.</h2>
+            <p className="mt-2 text-sm leading-6 text-[#777d73]">Set your preferences to start a personalized food ordering session.</p>
+          </div>
+
+          <form onSubmit={startSession} className="space-y-4">
+            <label className="block text-sm font-semibold">
+              Delivery city
+              <input value={city} onChange={(e) => setCity(e.target.value)} required maxLength={80}
+                className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 font-normal outline-none focus:border-[#39744b]" />
+            </label>
+
+            <label className="block text-sm font-semibold">
+              Food preference
+              <select value={diet} onChange={(e) => setDiet(e.target.value)}
+                className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 font-normal outline-none focus:border-[#39744b]">
+                <option value="veg">Vegetarian</option>
+                <option value="jain">Jain</option>
+                <option value="eggetarian">Eggetarian</option>
+                <option value="nonveg">Non-vegetarian</option>
+              </select>
+            </label>
+
+            <label className="block text-sm font-semibold">
+              Allergens to avoid
+              <input value={allergens} onChange={(e) => setAllergens(e.target.value)}
+                placeholder="e.g. peanuts, dairy"
+                className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 font-normal outline-none focus:border-[#39744b]" />
+              <span className="mt-1 block text-xs font-normal text-[#898d84]">Separate multiple allergens with commas.</span>
+            </label>
+
+            <label className="block text-sm font-semibold">
+              Budget (₹)
+              <input type="number" min="1" step="1" required value={budget} onChange={(e) => setBudget(e.target.value)}
+                className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 font-normal outline-none focus:border-[#39744b]" />
+            </label>
+
+            <button disabled={loading} className="w-full rounded-xl bg-[#245c3b] px-4 py-3 font-semibold text-white transition hover:bg-[#19472d] disabled:opacity-50">
+              {loading && !token ? "Starting..." : token ? "Update preferences" : "Start ordering →"}
+            </button>
+          </form>
+
+          {token && (
+            <form onSubmit={saveLocation} className="mt-6 space-y-3 border-t border-[#eeeee8] pt-5">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#7c846f]">Delivery location</p>
+                <p className="mt-1 text-xs leading-5 text-[#898d84]">Demo location for order preview and ETA testing.</p>
+              </div>
+
+              <label className="block text-sm font-semibold">
+                Address
+                <input value={address} onChange={(e) => setAddress(e.target.value)} required minLength={5} maxLength={500}
+                  className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 text-sm font-normal outline-none focus:border-[#39744b]" />
+              </label>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block text-sm font-semibold">
+                  Latitude
+                  <input type="number" step="any" min="-90" max="90" required value={latitude} onChange={(e) => setLatitude(e.target.value)}
+                    className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 text-sm font-normal outline-none focus:border-[#39744b]" />
+                </label>
+                <label className="block text-sm font-semibold">
+                  Longitude
+                  <input type="number" step="any" min="-180" max="180" required value={longitude} onChange={(e) => setLongitude(e.target.value)}
+                    className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 text-sm font-normal outline-none focus:border-[#39744b]" />
+                </label>
+              </div>
+
+              <button type="submit" disabled={savingLocation}
+                className="w-full rounded-xl border border-[#245c3b] px-4 py-3 text-sm font-semibold text-[#245c3b] hover:bg-[#edf5ed] disabled:opacity-50">
+                {savingLocation ? "Saving..." : "Save delivery location"}
+              </button>
+
+              {locationStatus && <p className="text-xs text-[#245c3b]">{locationStatus}</p>}
+            </form>
+          )}
+
+          {token && (
+            <button onClick={resetSession} className="mt-3 w-full rounded-xl border border-[#e5e5dc] px-4 py-2.5 text-sm font-medium text-[#666d61] hover:bg-[#fafaf7]">
+              End session
+            </button>
+          )}
+
+          <div className="mt-6 rounded-2xl bg-[#f3f5ee] p-4">
+            <p className="text-sm font-semibold text-[#315b3a]">Your food, your rules.</p>
+            <p className="mt-1 text-xs leading-5 text-[#747d6c]">Dietary preferences and allergen restrictions guide your food discovery.</p>
+          </div>
+        </aside>
+
+        <section className="flex min-h-[650px] flex-col overflow-hidden rounded-3xl border border-[#e9e7df] bg-white shadow-sm">
+          <div className="flex items-center justify-between border-b border-[#eeeee8] px-5 py-4">
+            <div>
+              <h2 className="font-bold">Your food assistant</h2>
+              <p className="mt-1 text-xs text-[#858a80]">{token ? "Session active · Ready to chat" : "Set your preferences to begin"}</p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-[#54805b]">
+              <span className="h-2 w-2 rounded-full bg-[#55a66b]"></span> {token ? "Connected" : "Waiting"}
+            </div>
+          </div>
+
+          <div className="flex flex-1 flex-col gap-4 overflow-y-auto bg-[#fdfdfb] p-5">
+            {!token && messages.length === 0 && (
+              <div className="m-auto max-w-sm py-12 text-center">
+                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-[#edf4e9] text-3xl">🥗</div>
+                <h3 className="mt-5 text-xl font-bold">Hungry? Let's fix that.</h3>
+                <p className="mt-2 text-sm leading-6 text-[#82867e]">Tell Twiggy Genie what you're craving. Discover restaurants, explore menus and order food through a natural conversation.</p>
+                <div className="mt-5 flex flex-wrap justify-center gap-2">
+                  {["Find restaurants", "Explore menus", "Track my order"].map((item) => (
+                    <span key={item} className="rounded-full border border-[#e9e9df] bg-white px-3 py-2 text-xs text-[#687362]">{item}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {messages.map((msg, index) => (
+              <div key={index} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
+                <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${msg.role === "user" ? "rounded-br-md bg-[#245c3b] text-white" : "rounded-bl-md border border-[#ecece4] bg-white text-[#333b32]"}`}>
+                  {msg.content}
+                </div>
+              </div>
+            ))}
+
+            {loading && token && (
+              <div className="flex justify-start">
+                <div className="rounded-2xl rounded-bl-md border border-[#ecece4] bg-white px-4 py-3 text-sm text-[#858a80]">
+                  Twiggy is thinking...
+                </div>
+              </div>
+            )}
+          </div>
+
+          {error && <p role="alert" className="mx-5 mb-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+
+          <form onSubmit={sendMessage} className="border-t border-[#eeeee8] bg-white p-4">
+            <div className="flex items-center gap-3 rounded-2xl border border-[#e5e5dc] bg-[#fafaf7] p-2 focus-within:border-[#39744b]">
+              <input value={input} onChange={(e) => setInput(e.target.value)}
+                disabled={!token || loading} placeholder={token ? "What are you craving today?" : "Start your session first..."}
+                className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none disabled:cursor-not-allowed" />
+              <button type="submit" disabled={!token || loading || !input.trim()}
+                className="rounded-xl bg-[#245c3b] px-5 py-3 text-sm font-semibold text-white hover:bg-[#19472d] disabled:cursor-not-allowed disabled:opacity-40">
+                Send ↑
+              </button>
+            </div>
+            <p className="mt-3 text-center text-[11px] text-[#999d94]">Review your order details carefully before confirming a purchase.</p>
+          </form>
+        </section>
+      </div>
+
+      <footer className="mx-auto max-w-6xl px-5 pb-8 text-center text-xs text-[#999d94]">
+        Twiggy Genie · Food ordering through conversational AI and MCP
+      </footer>
+    </main>
+  );
+}
