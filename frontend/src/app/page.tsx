@@ -1,10 +1,77 @@
+
 "use client";
 
 import { FormEvent, useState } from "react";
+import ReactMarkdown from "react-markdown";
 
 type Message = { role: "user" | "assistant"; content: string };
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+
+function getSuggestions(content: string): string[] {
+  const text = content.replace(/\\\*/g, "*");
+
+  // Delivery location suggestions
+  if (/delivery address|update your address|location need to be updated/i.test(text)) {
+    return ["Update delivery location", "Show my cart"];
+  }
+
+  // Vegetarian alternatives suggested by Twiggy
+  if (/vegetarian diet restriction|non-vegetarian.*cannot be added/i.test(text)) {
+    const alternatives = text.match(
+      /vegetarian options? like\s+(.+?)(?:\s+instead|\?|\.|$)/i
+    );
+
+    if (alternatives) {
+      const dishes = [...alternatives[1].matchAll(/\*\*([^*]+)\*\*/g)]
+        .map((match) => match[1].trim())
+        .filter(Boolean);
+
+      if (dishes.length > 0) {
+        return [
+          ...dishes.map((dish) => `Add ${dish} to cart`),
+          "Show my cart",
+        ];
+      }
+    }
+
+    return ["Show vegetarian menu", "Show my cart"];
+  }
+
+  // Menu suggestions
+  if (/here is the menu|menu for|available dishes/i.test(text)) {
+    const dishes = [
+      ...text.matchAll(/^[ \t]*[-*][ \t]+\*\*(.+?)\*\*([^\n]*)/gm),
+    ]
+      .filter((match) => {
+        const fullDish = `${match[1]} ${match[2]}`;
+        return !/\b(non-veg|nonvegetarian|chicken|mutton|fish|prawn|seafood)\b/i.test(fullDish);
+      })
+      .map((match) => match[1].trim())
+      .filter(Boolean);
+
+    return [
+      ...dishes.slice(0, 4).map((dish) => `Add ${dish} to cart`),
+      "Show my cart",
+    ];
+  }
+
+  // Restaurant suggestions
+  if (/restaurants in|restaurants available|restaurant options|found several restaurants|vegetarian-friendly restaurants/i.test(text)) {
+    const restaurants = [
+      ...text.matchAll(/^[ \t]*\d+\.[ \t]+\*\*(.+?)\*\*/gm),
+    ]
+      .map((match) => match[1].trim())
+      .filter(Boolean);
+
+    return [
+      ...restaurants.slice(0, 4).map((name) => `Show menu of ${name}`),
+      "Show my cart",
+    ];
+  }
+
+  return ["Find restaurants", "Show my cart"];
+}
 
 export default function Home() {
   const [city, setCity] = useState("Mumbai");
@@ -40,7 +107,9 @@ export default function Home() {
         }),
       });
 
-      if (!response.ok) throw new Error("Could not create your session. Check your details and backend.");
+      if (!response.ok) {
+        throw new Error("Could not create your session. Check your details and backend.");
+      }
 
       const data = await response.json();
       setToken(data.token);
@@ -80,7 +149,9 @@ export default function Home() {
       });
 
       const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Assistant is temporarily unavailable.");
+      if (!response.ok) {
+        throw new Error(data.detail || "Assistant is temporarily unavailable.");
+      }
 
       setMessages((prev) => [...prev, { role: "assistant", content: data.reply }]);
     } catch (err) {
@@ -268,17 +339,74 @@ export default function Home() {
             )}
 
             {messages.map((msg, index) => (
-              <div key={index} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-                <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${msg.role === "user" ? "rounded-br-md bg-[#245c3b] text-white" : "rounded-bl-md border border-[#ecece4] bg-white text-[#333b32]"}`}>
-                  {msg.content}
+              <div
+                key={index}
+                className={`flex w-full ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+              >
+                <div className={`max-w-[88%] rounded-2xl px-5 py-3.5 text-sm leading-7 shadow-sm ${
+                  msg.role === "user"
+                    ? "rounded-br-md bg-[#245c3b] text-white shadow-[#245c3b]/10"
+                    : "rounded-bl-md border border-[#e8ebe3] bg-white text-[#303a30]"
+                }`}>
+                  {msg.role === "assistant" && (
+                    <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#54805b]">
+                      Twiggy Genie
+                    </p>
+                  )}
+                  <ReactMarkdown
+                    components={{
+                      strong: ({ children }) => (
+                        <strong className="font-bold text-[#245c3b]">{children}</strong>
+                      ),
+                      p: ({ children }) => (
+                        <p className="mb-2 last:mb-0">{children}</p>
+                      ),
+                      ol: ({ children }) => (
+                        <ol className="mb-2 list-decimal space-y-1 pl-5">{children}</ol>
+                      ),
+                      ul: ({ children }) => (
+                        <ul className="mb-2 list-disc space-y-1 pl-5">{children}</ul>
+                      ),
+                      li: ({ children }) => <li>{children}</li>,
+                    }}
+                  >
+                    {msg.content.replace(/\\\*/g, "*")}
+                  </ReactMarkdown>
                 </div>
               </div>
             ))}
 
+            {token && messages.length > 0 && messages[messages.length - 1].role === "assistant" && !loading && (
+              <div className="mb-2 space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#858a80]">
+                  Suggested next steps
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {getSuggestions(messages[messages.length - 1].content).map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => setInput(prompt)}
+                      className="rounded-full border border-[#dfe8dc] bg-white px-3 py-2 text-xs font-medium text-[#315b3a] transition hover:border-[#245c3b] hover:bg-[#edf5ed]"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {loading && token && (
               <div className="flex justify-start">
-                <div className="rounded-2xl rounded-bl-md border border-[#ecece4] bg-white px-4 py-3 text-sm text-[#858a80]">
-                  Twiggy is thinking...
+                <div className="flex items-center gap-3 rounded-2xl rounded-bl-md border border-[#ecece4] bg-white px-4 py-4">
+                  <span className="text-sm font-medium text-[#667365]">
+                    Twiggy is thinking
+                  </span>
+                  <span className="flex gap-1">
+                    <span className="h-2 w-2 animate-bounce rounded-full bg-[#245c3b]" />
+                    <span className="h-2 w-2 animate-bounce rounded-full bg-[#245c3b] [animation-delay:150ms]" />
+                    <span className="h-2 w-2 animate-bounce rounded-full bg-[#245c3b] [animation-delay:300ms]" />
+                  </span>
                 </div>
               </div>
             )}
