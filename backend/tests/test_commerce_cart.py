@@ -203,3 +203,26 @@ def test_view_cart_requires_authentication():
     response = client.get("/api/cart/view")
 
     assert response.status_code == 401
+
+def test_jain_user_cannot_add_non_jain_dish():
+    token = create_token(diet="jain")
+    response = client.post(
+        "/api/cart/add",
+        headers=auth_headers(token),
+        json={"dish_id": "D0056", "quantity": 1},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Only Jain-friendly dishes are allowed"
+
+
+def test_eggetarian_user_can_add_egg_dish():
+    token = create_token(diet="eggetarian")
+    response = client.post(
+        "/api/cart/add",
+        headers=auth_headers(token),
+        json={"dish_id": "D0056", "quantity": 1},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["dish_id"] == "D0056"
