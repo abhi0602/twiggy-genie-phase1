@@ -79,6 +79,10 @@ export default function Home() {
   const [allergens, setAllergens] = useState("");
   const [budget, setBudget] = useState("500");
   const [token, setToken] = useState("");
+  const [authMode, setAuthMode] = useState<"signup" | "login" | "demo">("signup");
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [conversationId, setConversationId] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -89,6 +93,58 @@ export default function Home() {
   const [longitude, setLongitude] = useState("72.8347");
   const [savingLocation, setSavingLocation] = useState(false);
   const [locationStatus, setLocationStatus] = useState("");
+
+  async function authenticate(e: FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+
+    try {
+      const isSignup = authMode === "signup";
+      const response = await fetch(
+        `${API_URL}/api/auth/${isSignup ? "signup" : "login"}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            isSignup
+              ? {
+                  full_name: fullName,
+                  email,
+                  password,
+                  city,
+                  diet,
+                  allergens: allergens.split(",").map((a) => a.trim()).filter(Boolean),
+                  budget: Number(budget),
+                }
+              : { email, password }
+          ),
+        }
+      );
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.detail || "Authentication failed.");
+      }
+
+      setToken(data.token);
+      setCity(data.user.city);
+      setDiet(data.user.diet);
+      setAllergens((data.user.allergens || []).join(", "));
+      setBudget(String(data.user.budget));
+      setFullName(data.user.full_name);
+      setConversationId(crypto.randomUUID());
+      setMessages([{
+        role: "assistant",
+        content: `Welcome${data.user.full_name ? `, ${data.user.full_name}` : ""} to Twiggy Genie! Your ${data.user.diet} food preferences are ready. What would you like to eat today?`,
+      }]);
+      sessionStorage.setItem("twiggy_token", data.token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function startSession(e: FormEvent) {
     e.preventDefault();
@@ -229,6 +285,93 @@ export default function Home() {
             <p className="mt-2 text-sm leading-6 text-[#777d73]">Set your preferences to start a personalized food ordering session.</p>
           </div>
 
+          {authMode !== "demo" && !token && (
+            <form onSubmit={authenticate} className="mb-6 space-y-4">
+              <div className="grid grid-cols-2 rounded-xl bg-[#f3f5ee] p-1">
+                <button type="button" onClick={() => setAuthMode("signup")}
+                  className={`rounded-lg py-2 text-sm font-semibold ${authMode === "signup" ? "bg-white text-[#245c3b] shadow-sm" : "text-[#777d73]"}`}>
+                  Sign up
+                </button>
+                <button type="button" onClick={() => setAuthMode("login")}
+                  className={`rounded-lg py-2 text-sm font-semibold ${authMode === "login" ? "bg-white text-[#245c3b] shadow-sm" : "text-[#777d73]"}`}>
+                  Log in
+                </button>
+              </div>
+
+              {authMode === "signup" && (
+                <label className="block text-sm font-semibold">
+                  Full name
+                  <input value={fullName} onChange={(e) => setFullName(e.target.value)} required maxLength={160}
+                    className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 font-normal outline-none focus:border-[#39744b]" />
+                </label>
+              )}
+
+              <label className="block text-sm font-semibold">
+                Email
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={255}
+                  className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 font-normal outline-none focus:border-[#39744b]" />
+              </label>
+
+              <label className="block text-sm font-semibold">
+                Password
+                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={authMode === "signup" ? 8 : 1} maxLength={128}
+                  className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 font-normal outline-none focus:border-[#39744b]" />
+                {authMode === "signup" && <span className="mt-1 block text-xs font-normal text-[#898d84]">At least 8 characters.</span>}
+              </label>
+
+              {authMode === "signup" && (
+                <>
+                  <label className="block text-sm font-semibold">
+                    Delivery city
+                    <input value={city} onChange={(e) => setCity(e.target.value)} required maxLength={80}
+                      className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 font-normal outline-none focus:border-[#39744b]" />
+                  </label>
+
+                  <label className="block text-sm font-semibold">
+                    Food preference
+                    <select value={diet} onChange={(e) => setDiet(e.target.value)}
+                      className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 font-normal outline-none focus:border-[#39744b]">
+                      <option value="veg">Vegetarian</option>
+                      <option value="jain">Jain</option>
+                      <option value="eggetarian">Eggetarian</option>
+                      <option value="nonveg">Non-vegetarian</option>
+                    </select>
+                  </label>
+
+                  <label className="block text-sm font-semibold">
+                    Allergens to avoid
+                    <input value={allergens} onChange={(e) => setAllergens(e.target.value)} placeholder="e.g. peanuts, dairy"
+                      className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 font-normal outline-none focus:border-[#39744b]" />
+                  </label>
+
+                  <label className="block text-sm font-semibold">
+                    Default budget (₹)
+                    <input type="number" min="1" step="1" required value={budget} onChange={(e) => setBudget(e.target.value)}
+                      className="mt-2 w-full rounded-xl border border-[#e5e5dc] bg-[#fafaf7] px-3 py-3 font-normal outline-none focus:border-[#39744b]" />
+                  </label>
+                </>
+              )}
+
+              <button type="submit" disabled={loading}
+                className="w-full rounded-xl bg-[#245c3b] px-4 py-3 font-semibold text-white transition hover:bg-[#19472d] disabled:opacity-50">
+                {loading ? "Please wait..." : authMode === "signup" ? "Create account →" : "Log in →"}
+              </button>
+
+              <button type="button" onClick={() => setAuthMode("demo")}
+                className="w-full text-xs font-medium text-[#777d73] underline">
+                Continue with demo instead
+              </button>
+            </form>
+          )}
+
+          {authMode === "demo" && !token && (
+            <button type="button" onClick={() => setAuthMode("signup")}
+              className="mb-4 text-sm font-semibold text-[#245c3b] underline">
+              Back to sign up / log in
+            </button>
+          )}
+
+          {authMode === "demo" && (
           <form onSubmit={startSession} className="space-y-4">
             <label className="block text-sm font-semibold">
               Delivery city
@@ -265,6 +408,7 @@ export default function Home() {
               {loading && !token ? "Starting..." : token ? "Update preferences" : "Start ordering →"}
             </button>
           </form>
+          )}
 
           {token && (
             <form onSubmit={saveLocation} className="mt-6 space-y-3 border-t border-[#eeeee8] pt-5">

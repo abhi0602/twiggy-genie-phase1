@@ -111,3 +111,96 @@ def test_each_request_creates_fresh_user():
         assert first_record.user_id != second_record.user_id
     finally:
         db.close()
+
+def test_signup_creates_user_and_hashed_token():
+    import uuid
+
+    email = f"{uuid.uuid4().hex}@example.com"
+    response = client.post("/api/auth/signup", json={
+        "full_name": "Test User",
+        "email": email,
+        "password": "TestPass123!",
+        "city": "Mumbai",
+        "diet": "veg",
+        "allergens": ["peanuts"],
+        "budget": 500,
+    })
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["token"]
+    assert data["user"]["email"] == email
+    assert data["user"]["diet"] == "veg"
+
+    db = SessionLocal()
+    try:
+        user = db.execute(
+            __import__("sqlalchemy").select(User).where(User.email == email)
+        ).scalar_one()
+        assert user.password_hash != "TestPass123!"
+        assert user.password_hash.startswith("pbkdf2_sha256$")
+        token_hash = hashlib.sha256(data["token"].encode()).hexdigest()
+        assert db.get(ApiToken, token_hash) is not None
+    finally:
+        db.close()
+
+
+def test_login_with_correct_password():
+    import uuid
+
+    email = f"{uuid.uuid4().hex}@example.com"
+    client.post("/api/auth/signup", json={
+        "full_name": "Login Test",
+        "email": email,
+        "password": "TestPass123!",
+        "city": "Mumbai",
+        "budget": 500,
+    })
+
+    response = client.post("/api/auth/login", json={
+        "email": email,
+        "password": "TestPass123!",
+    })
+
+    assert response.status_code == 200
+    assert response.json()["user"]["email"] == email
+    assert response.json()["token"]
+
+
+def test_login_rejects_wrong_password():
+    import uuid
+
+    email = f"{uuid.uuid4().hex}@example.com"
+    client.post("/api/auth/signup", json={
+        "full_name": "Wrong Password Test",
+        "email": email,
+        "password": "TestPass123!",
+        "city": "Mumbai",
+        "budget": 500,
+    })
+
+    response = client.post("/api/auth/login", json={
+        "email": email,
+        "password": "WrongPass123!",
+    })
+
+    assert response.status_code == 401
+
+
+def test_signup_rejects_duplicate_email():
+    import uuid
+
+    email = f"{uuid.uuid4().hex}@example.com"
+    payload = {
+        "full_name": "Duplicate Test",
+        "email": email,
+        "password": "TestPass123!",
+        "city": "Mumbai",
+        "budget": 500,
+    }
+
+    first = client.post("/api/auth/signup", json=payload)
+    second = client.post("/api/auth/signup", json=payload)
+
+    assert first.status_code == 200
+    assert second.status_code == 409

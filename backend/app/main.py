@@ -1,6 +1,7 @@
 import secrets
 import uuid
 import hashlib
+import hmac
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -9,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import os
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from app.dependencies import get_db, get_current_user
 from app.models import User, ApiToken
@@ -61,6 +63,115 @@ class EvalTokenRequest(BaseModel):
 
 class EvalTokenResponse(BaseModel):
     token: str
+
+
+class SignupRequest(BaseModel):
+    full_name: str = Field(min_length=1, max_length=160)
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=8, max_length=128)
+    city: str = Field(min_length=1, max_length=80)
+    diet: Literal["veg", "jain", "eggetarian", "nonveg"] = "veg"
+    allergens: list[str] = Field(default_factory=list)
+    budget: float = Field(gt=0)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=1, max_length=128)
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    iterations = 310000
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode(), salt, iterations
+    )
+    return f"pbkdf2_sha256${iterations}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        algorithm, iterations, salt_hex, digest_hex = stored_hash.split("$")
+        if algorithm != "pbkdf2_sha256":
+            return False
+        calculated = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode(),
+            bytes.fromhex(salt_hex),
+            int(iterations),
+        )
+        return hmac.compare_digest(calculated.hex(), digest_hex)
+    except (ValueError, TypeError):
+        return False
+
+
+def issue_user_token(db: Session, user: User) -> str:
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    db.add(ApiToken(token_hash=token_hash, user_id=user.id))
+    db.commit()
+    return raw_token
+
+
+def auth_response(token: str, user: User) -> dict:
+    return {
+        "token": token,
+        "user": {
+            "full_name": user.full_name,
+            "email": user.email,
+            "city": user.city,
+            "diet": user.diet,
+            "allergens": user.allergens or [],
+            "budget": float(user.default_budget or 500),
+        },
+    }
+
+
+@app.post("/api/auth/signup")
+def signup(payload: SignupRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    if "@" not in email or email.startswith("@") or email.endswith("@"):
+        raise HTTPException(status_code=422, detail="Invalid email address")
+
+    existing = db.execute(
+        select(User).where(User.email == email)
+    ).scalar_one_or_none()
+
+    if existing:
+        raise HTTPException(status_code=409, detail="Email already registered")
+
+    user = User(
+        email=email,
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name.strip(),
+        city=payload.city.strip(),
+        diet=payload.diet,
+        allergens=[
+            item.strip().lower()
+            for item in payload.allergens
+            if item.strip()
+        ],
+        default_budget=payload.budget,
+    )
+
+    db.add(user)
+    db.flush()
+    token = issue_user_token(db, user)
+    return auth_response(token, user)
+
+
+@app.post("/api/auth/login")
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    user = db.execute(
+        select(User).where(User.email == email)
+    ).scalar_one_or_none()
+
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    token = issue_user_token(db, user)
+    return auth_response(token, user)
 
 
 @app.get("/health")
