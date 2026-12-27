@@ -226,3 +226,26 @@ def test_eggetarian_user_can_add_egg_dish():
 
     assert response.status_code == 200
     assert response.json()["dish_id"] == "D0056"
+
+def test_jain_user_can_add_jain_friendly_dish():
+    token = create_token(diet="jain")
+    response = client.post(
+        "/api/cart/add",
+        headers=auth_headers(token),
+        json={"dish_id": "D0003", "quantity": 1},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["dish_id"] == "D0003"
+
+
+def test_eggetarian_user_cannot_add_nonveg_dish():
+    token = create_token(diet="eggetarian")
+    response = client.post(
+        "/api/cart/add",
+        headers=auth_headers(token),
+        json={"dish_id": "D0026", "quantity": 1},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Only vegetarian and egg dishes are allowed"
