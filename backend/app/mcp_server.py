@@ -113,8 +113,10 @@ def search_restaurants(
 def get_menu(ctx: Context, restaurant_id: str) -> dict | None:
     """Get menu and dish details for a restaurant ID."""
     return _run_for_user(
-        ctx, lambda db, user: get_menu_service(db, restaurant_id)
+    ctx, lambda db, user: get_menu_service(
+        db, restaurant_id, user=user
     )
+)
 
 
 @mcp.tool()

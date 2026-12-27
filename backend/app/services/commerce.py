@@ -1,3 +1,4 @@
+
 import math
 import hashlib
 import json
@@ -17,6 +18,7 @@ from app.models import (
     Order,
     OrderItem,
 )
+
 
 def search_restaurants(
     db: Session,
@@ -63,9 +65,12 @@ def search_restaurants(
         }
         for restaurant in restaurants
     ]
+
+
 def get_menu(
     db: Session,
     restaurant_id: str,
+    user: User | None = None,
 ):
     restaurant = db.get(Restaurant, restaurant_id)
 
@@ -78,6 +83,38 @@ def get_menu(
         .order_by(Dish.name.asc())
     ).scalars().all()
 
+    user_allergens = {
+        str(item).strip().lower()
+        for item in (user.allergens or [])
+    } if user else set()
+
+    safe_dishes = []
+
+    for dish in dishes:
+        if user:
+            if user.diet == "veg" and dish.veg_type != "veg":
+                continue
+
+            if user.diet == "jain" and not dish.jain_friendly:
+                continue
+
+            if user.diet == "eggetarian" and dish.veg_type not in ("veg", "egg"):
+                continue
+
+            dish_allergens = {
+                str(item).strip().lower()
+                for item in (dish.allergens or [])
+            }
+
+            # Missing allergen information is not considered safe.
+            if user_allergens and not dish_allergens:
+                continue
+
+            if user_allergens.intersection(dish_allergens):
+                continue
+
+        safe_dishes.append(dish)
+
     return {
         "restaurant": {
             "id": restaurant.id,
@@ -85,7 +122,7 @@ def get_menu(
             "city": restaurant.city,
             "is_open": restaurant.is_open,
         },
-        "count": len(dishes),
+        "count": len(safe_dishes),
         "dishes": [
             {
                 "id": dish.id,
@@ -98,9 +135,11 @@ def get_menu(
                 "prep_minutes": dish.prep_minutes,
                 "rating": dish.rating,
             }
-            for dish in dishes
+            for dish in safe_dishes
         ],
     }
+
+
 def add_to_cart(
     db: Session,
     user: User,
@@ -120,7 +159,6 @@ def add_to_cart(
     if not restaurant.is_open:
         raise ValueError("Restaurant is currently closed")
 
-    # Diet restrictions
     if user.diet == "veg" and dish.veg_type != "veg":
         raise ValueError("Only vegetarian dishes are allowed")
 
@@ -130,21 +168,22 @@ def add_to_cart(
     if user.diet == "eggetarian" and dish.veg_type not in ("veg", "egg"):
         raise ValueError("Only vegetarian and egg dishes are allowed")
 
-    # Allergen restrictions
     user_allergens = {
-        item.strip().lower()
+        str(item).strip().lower()
         for item in (user.allergens or [])
     }
 
     dish_allergens = {
-        item.strip().lower()
+        str(item).strip().lower()
         for item in (dish.allergens or [])
     }
 
     if user_allergens.intersection(dish_allergens):
         raise ValueError("Dish contains an allergen in your profile")
 
-    # Get or create user cart
+    if user_allergens and not dish_allergens:
+        raise ValueError("Dish allergen information is unavailable")
+
     cart = db.execute(
         select(Cart).where(Cart.user_id == user.id)
     ).scalar_one_or_none()
@@ -154,7 +193,6 @@ def add_to_cart(
         db.add(cart)
         db.flush()
 
-    # Prevent mixing dishes from different restaurants
     existing_items = db.execute(
         select(CartItem).where(CartItem.cart_id == cart.id)
     ).scalars().all()
@@ -170,7 +208,6 @@ def add_to_cart(
                 "Cart already contains dishes from another restaurant"
             )
 
-    # Add quantity to existing item or create new item
     cart_item = db.execute(
         select(CartItem).where(
             CartItem.cart_id == cart.id,
@@ -201,6 +238,8 @@ def add_to_cart(
         "subtotal": round(float(dish.price) * cart_item.quantity, 2),
         "restaurant": restaurant.name,
     }
+
+
 def view_cart(
     db: Session,
     user: User,
@@ -258,6 +297,8 @@ def view_cart(
         "items": items,
         "total_amount": round(total_amount, 2),
     }
+
+
 def calculate_travel_minutes(
     restaurant_lat: float,
     restaurant_lng: float,
@@ -288,11 +329,13 @@ def calculate_travel_minutes(
 
     return math.ceil(travel_minutes)
 
+
 def preview_order(db: Session, user: User):
     if not user.address or user.latitude is None or user.longitude is None:
         raise ValueError(
             "Please update your delivery address and location before previewing your order"
         )
+
     cart = db.scalar(
         select(Cart).where(Cart.user_id == user.id)
     )
@@ -330,13 +373,13 @@ def preview_order(db: Session, user: User):
             raise ValueError("Cart contains multiple restaurants")
 
         if user.diet == "veg" and dish.veg_type != "veg":
-           raise ValueError("Only vegetarian dishes are allowed")
+            raise ValueError("Only vegetarian dishes are allowed")
 
         if user.diet == "jain" and not dish.jain_friendly:
-           raise ValueError("Only Jain-friendly dishes are allowed")
+            raise ValueError("Only Jain-friendly dishes are allowed")
 
         if user.diet == "eggetarian" and dish.veg_type not in ("veg", "egg"):
-          raise ValueError("Only vegetarian and egg dishes are allowed")
+            raise ValueError("Only vegetarian and egg dishes are allowed")
 
         dish_allergens = {
             str(a).strip().lower() for a in (dish.allergens or [])
@@ -347,10 +390,15 @@ def preview_order(db: Session, user: User):
 
         if dish_allergens.intersection(user_allergens):
             raise ValueError("Allergen restriction violated")
+
+        if user_allergens and not dish_allergens:
+            raise ValueError("Dish allergen information is unavailable")
+
         max_prep_minutes = max(
             max_prep_minutes,
             dish.prep_minutes,
         )
+
         unit_price = float(dish.price)
         subtotal = unit_price * item.quantity
         total_amount += subtotal
@@ -368,6 +416,7 @@ def preview_order(db: Session, user: User):
             "quantity": item.quantity,
             "unit_price": unit_price,
         })
+
     travel_minutes = calculate_travel_minutes(
         restaurant_lat=restaurant.lat,
         restaurant_lng=restaurant.lng,
@@ -432,20 +481,25 @@ def place_order(
 
     if confirmation is None:
         raise ValueError("Invalid confirmation ID")
+
     if confirmation.used_at is not None:
         raise ValueError("This confirmation has already been used")
+
     if confirmation.expires_at <= now:
         raise ValueError("Confirmation has expired")
+
     if not user.address or user.latitude is None or user.longitude is None:
         raise ValueError("Delivery location is missing from your profile")
 
     cart = db.scalar(select(Cart).where(Cart.user_id == user.id))
+
     if cart is None:
         raise ValueError("Your cart is empty")
 
     cart_items = db.scalars(
         select(CartItem).where(CartItem.cart_id == cart.id)
     ).all()
+
     if not cart_items:
         raise ValueError("Your cart is empty")
 
@@ -457,10 +511,12 @@ def place_order(
 
     for cart_item in cart_items:
         dish = db.get(Dish, cart_item.dish_id)
+
         if dish is None:
             raise ValueError("Dish not found")
 
         current_restaurant = db.get(Restaurant, dish.restaurant_id)
+
         if current_restaurant is None or not current_restaurant.is_open:
             raise ValueError("Restaurant is closed")
 
@@ -471,8 +527,10 @@ def place_order(
 
         if user.diet == "veg" and dish.veg_type != "veg":
             raise ValueError("Only vegetarian dishes are allowed")
+
         if user.diet == "jain" and not dish.jain_friendly:
             raise ValueError("Only Jain-friendly dishes are allowed")
+
         if user.diet == "eggetarian" and dish.veg_type not in ("veg", "egg"):
             raise ValueError("Only vegetarian and egg dishes are allowed")
 
@@ -482,8 +540,12 @@ def place_order(
         user_allergens = {
             str(a).strip().lower() for a in (user.allergens or [])
         }
+
         if dish_allergens.intersection(user_allergens):
             raise ValueError("Allergen restriction violated")
+
+        if user_allergens and not dish_allergens:
+            raise ValueError("Dish allergen information is unavailable")
 
         unit_price = float(dish.price)
         total_amount += unit_price * cart_item.quantity
@@ -494,6 +556,7 @@ def place_order(
             "quantity": cart_item.quantity,
             "unit_price": unit_price,
         })
+
         items.append({
             "dish": dish,
             "quantity": cart_item.quantity,
@@ -507,19 +570,27 @@ def place_order(
         },
         sort_keys=True,
     )
+
     current_cart_hash = hashlib.sha256(
         canonical_cart.encode()
     ).hexdigest()
 
     if current_cart_hash != confirmation.cart_hash:
-        raise ValueError("Cart changed after preview. Please preview your order again")
+        raise ValueError(
+            "Cart changed after preview. Please preview your order again"
+        )
 
     total_amount = round(total_amount, 2)
+
     if total_amount > 2000 and not second_confirmation:
-        raise ValueError("A second confirmation is required for orders above ₹2,000")
+        raise ValueError(
+            "A second confirmation is required for orders above ₹2,000"
+        )
 
     if round(float(confirmation.total_amount), 2) != total_amount:
-        raise ValueError("Order total changed. Please preview your order again")
+        raise ValueError(
+            "Order total changed. Please preview your order again"
+        )
 
     travel_minutes = calculate_travel_minutes(
         restaurant_lat=restaurant.lat,
@@ -527,6 +598,7 @@ def place_order(
         user_lat=user.latitude,
         user_lng=user.longitude,
     )
+
     eta_minutes = max_prep_minutes + travel_minutes
 
     order = Order(
@@ -538,6 +610,7 @@ def place_order(
         total_amount=total_amount,
         eta_minutes=eta_minutes,
     )
+
     db.add(order)
     db.flush()
 
@@ -574,7 +647,6 @@ def place_order(
         "eta_minutes": eta_minutes,
         "delivery_address": order.delivery_address,
     }
-
 
 
 def track_order(db: Session, user: User, order_id: int):

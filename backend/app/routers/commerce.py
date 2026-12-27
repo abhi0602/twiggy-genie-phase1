@@ -55,9 +55,10 @@ def restaurant_menu(
     db: Session = Depends(get_db),
 ):
     menu = get_menu(
-        db=db,
-        restaurant_id=payload.restaurant_id,
-    )
+    db=db,
+    restaurant_id=payload.restaurant_id,
+    user=current_user,
+)
 
     if menu is None:
         raise HTTPException(
