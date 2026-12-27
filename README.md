@@ -24,6 +24,19 @@ Twiggy Genie is an AI-powered food-ordering application. A LangGraph agent uses 
 - Order tracking and cancellation endpoints.
 - Eight authenticated MCP tools.
 
+## MCP Tools
+
+The authenticated MCP server exposes these eight tools:
+
+1. `search_restaurants`
+2. `get_menu`
+3. `add_to_cart`
+4. `view_cart`
+5. `preview_order`
+6. `place_order`
+7. `track_order`
+8. `cancel_order`
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -170,3 +183,28 @@ The production test intentionally stopped before placing an order. No real order
 ## Architecture
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the system architecture and request flow.
+
+## Feature Status
+
+| Feature | Status |
+|---|---|
+| User session and authentication | Implemented and tested |
+| Restaurant search | Implemented and production-smoke-tested |
+| Menu retrieval | Implemented and production-smoke-tested |
+| Cart add and view | Implemented and production-smoke-tested |
+| Delivery location | Implemented and production-smoke-tested |
+| Order preview | Implemented and production-smoke-tested |
+| Explicit order confirmation guard | Implemented and production-smoke-tested |
+| Actual production order placement | Not tested |
+| Order tracking and cancellation | Implemented; production flow not verified |
+
+## Test and Demo Notes
+
+- Local backend test suite: 57 tests passed.
+- Production smoke test covered session creation, delivery location, restaurant search, menu retrieval, cart operations, and order preview.
+- The production test intentionally did not place a real order.
+- No demo login credentials are provided. Users create their own session through the application.
+
+## AI Usage Log
+
+AI tools were used as development assistants for code debugging, implementation guidance, test planning, documentation drafting, and deployment troubleshooting. The project architecture, code integration, testing, and final decisions were reviewed and carried out by the developer. AI-generated suggestions were checked against the actual project and modified where needed.

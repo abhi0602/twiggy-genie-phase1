@@ -155,3 +155,62 @@ Frontend configuration:
 - `NEXT_PUBLIC_API_URL`
 
 Credentials must be configured through environment variables and must never be committed to the repository.
+
+## 9. Data Model
+
+The application uses SQLAlchemy models backed by PostgreSQL. The database contains nine main tables:
+
+| Table | Purpose |
+|---|---|
+| `users` | User identity, authentication details, dietary preferences, budget, and delivery address/location |
+| `restaurants` | Restaurant details, city, cuisine, location, rating, availability, and price band |
+| `dishes` | Restaurant menu items, prices, dietary type, allergens, and preparation time |
+| `carts` | One user-associated cart |
+| `cart_items` | Dishes and quantities stored in a cart |
+| `orders` | Placed order, restaurant, delivery address, status, total, and ETA |
+| `order_items` | Order item snapshots, quantities, and unit prices |
+| `confirmations` | Short-lived order-preview confirmation records, cart hash, total, and usage status |
+| `api_tokens` | SHA-256 bearer-token hashes associated with users |
+
+### Main Relationships
+
+- One restaurant can have multiple dishes.
+- One user has one cart, which can contain multiple cart items.
+- Each cart item references a dish.
+- One user can have multiple orders.
+- Each order belongs to a restaurant and contains multiple order items.
+- Confirmation records belong to users and protect the preview-to-order flow.
+- API token records belong to users.
+- Delivery address, latitude, and longitude are stored on the user record; there is no separate delivery-location table.
+
+User-specific cart, location, and order operations are scoped to the authenticated user.
+
+## 10. Architecture Trade-offs
+
+### Shared Commerce Services
+
+Both REST API endpoints and MCP tools use shared commerce services. This avoids duplicating business logic and keeps behavior consistent across interfaces.
+
+### Stateless MCP Transport
+
+Streamable HTTP with stateless server configuration supports remote MCP connections without relying on persistent transport sessions.
+
+### Token Hash Storage
+
+The backend stores SHA-256 token hashes rather than raw bearer tokens, reducing exposure if database records are accessed.
+
+### Separate Frontend and Backend
+
+Next.js and FastAPI are deployed independently. This allows each service to be built and deployed separately, with frontend API access controlled through environment configuration.
+
+### Database Choice
+
+Neon PostgreSQL provides managed relational storage for production. SQLite remains available as a simple local development default.
+
+### Order Confirmation
+
+Order preview and order placement are separate operations. Explicit confirmation is required before placing an order, with additional confirmation for high-value orders.
+
+### Deployment Trade-off
+
+The application currently uses free hosting tiers for Render and Vercel. Render free services may spin down after inactivity, which can increase the first request's response time.
