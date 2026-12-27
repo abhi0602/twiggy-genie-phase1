@@ -134,7 +134,7 @@ export default function Home() {
   }
 
   return (
-    <main className="min-h-screen bg-[#faf9f6] text-[#20251f]">
+    <main className="flex h-dvh flex-col overflow-hidden bg-[#faf9f6] text-[#20251f]">
       <header className="border-b border-[#e9e7df] bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
           <div className="flex items-center gap-3">
@@ -150,8 +150,8 @@ export default function Home() {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-6xl gap-6 px-5 py-8 md:grid-cols-[320px_1fr]">
-        <aside className="h-fit rounded-3xl border border-[#e9e7df] bg-white p-6 shadow-sm">
+      <div className="mx-auto grid w-full min-h-0 max-w-6xl flex-1 grid-cols-1 gap-6 overflow-hidden px-5 py-4 md:grid-cols-[320px_minmax(0,1fr)]">
+        <aside className="min-h-0 overflow-y-auto rounded-3xl border border-[#e9e7df] bg-white p-6 shadow-sm">
           <div className="mb-5">
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#7c846f]">Your preferences</p>
             <h2 className="mt-2 text-xl font-bold">Let's get your food right.</h2>
@@ -242,7 +242,7 @@ export default function Home() {
           </div>
         </aside>
 
-        <section className="flex min-h-[650px] flex-col overflow-hidden rounded-3xl border border-[#e9e7df] bg-white shadow-sm">
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-3xl border border-[#e9e7df] bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-[#eeeee8] px-5 py-4">
             <div>
               <h2 className="font-bold">Your food assistant</h2>
@@ -253,7 +253,7 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="flex flex-1 flex-col gap-4 overflow-y-auto bg-[#fdfdfb] p-5">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain bg-[#fdfdfb] p-5">
             {!token && messages.length === 0 && (
               <div className="m-auto max-w-sm py-12 text-center">
                 <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-[#edf4e9] text-3xl">🥗</div>
