@@ -14,7 +14,8 @@ Twiggy Genie is an AI-powered food-ordering application. A LangGraph agent uses 
 ## Features
 
 - Natural-language food-ordering assistant.
-- Authenticated user sessions.
+- User signup and login with password hashing.
+- Authenticated, user-specific sessions.
 - Restaurant search by city, diet, and budget.
 - Restaurant menu retrieval.
 - Add items to cart and view cart.
@@ -149,6 +150,8 @@ Open http://localhost:3000.
 
 The backend provides endpoints for:
 
+- User signup: `POST /api/auth/signup`
+- User login: `POST /api/auth/login`
 - Evaluation token creation: `POST /api/eval/token`
 - Restaurant search: `POST /api/restaurants/search`
 - Menu retrieval: `POST /api/restaurants/menu`
@@ -164,7 +167,8 @@ The MCP server is mounted at `/mcp/` and exposes eight tools backed by the comme
 ## Security
 
 - Bearer-token authentication.
-- Only token hashes are stored in the database.
+- Passwords are stored as PBKDF2-HMAC-SHA256 hashes, not plaintext.
+- Only authentication token hashes are stored in the database.
 - User-specific operations are scoped to the authenticated user.
 - Restaurant and menu content is treated as untrusted data.
 - Order placement requires explicit confirmation in the current user message.
@@ -174,9 +178,9 @@ Never commit `.env`, `.env.local`, API keys, or database passwords.
 
 ## Verification
 
-The local backend test suite previously completed with **57 passing tests**.
+The local backend test suite previously completed with **67 passing tests**.
 
-Production smoke testing verified session creation, delivery-location saving, restaurant search, menu retrieval, cart operations, order preview, and the explicit order-confirmation check.
+Production smoke testing verified user signup, login, session creation, delivery-location saving, restaurant search, menu retrieval, cart operations, order preview, and the explicit order-confirmation check.
 
 The production test intentionally stopped before placing an order. No real order was submitted.
 
@@ -200,7 +204,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the system architecture and request f
 
 ## Test and Demo Notes
 
-- Local backend test suite: 57 tests passed.
+- Local backend test suite: 67 tests passed.
 - Production smoke test covered session creation, delivery location, restaurant search, menu retrieval, cart operations, and order preview.
 - The production test intentionally did not place a real order.
 - No demo login credentials are provided. Users create their own session through the application.
